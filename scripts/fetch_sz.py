@@ -8,7 +8,7 @@ def get(url):
     raise err
 months=[]
 y,m=2023,9
-while (y,m)<=(2026,11):
+while (y,m)<=(2027,3):
     s=f'{y}-{m:02d}-01'; ny,nm=(y+1,1) if m==12 else (y,m+1); e=(datetime.date(ny,nm,1)-datetime.timedelta(1)).isoformat()
     months.append((s,e)); y,m=ny,nm
 def one(c):
