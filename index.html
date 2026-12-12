@@ -1110,7 +1110,7 @@ const S = {"quote_ts":"20261211150000","quote":{"510310":{"price":3.951,"prev":3
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const ok = (v) => v != null && !isNaN(v);
   const NFS = {};
-  const nf = (d) => NFS[d] || (NFS[d] = new Intl.NumberFormat("en-US", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false }));
+  const nf = (d) => NFS[d] || (NFS[d] = new Intl.NumberFormat("en-US", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: true }));
   const f = (v, d) => (ok(v) ? nf(d).format(v) : "暂无");
   const sg = (v, d) => (ok(v) ? (v > 0 ? "+" : "") + f(v, d) : "暂无");
   const cls = (v) => (v > 0 ? "x-up" : v < 0 ? "x-down" : "");
@@ -1143,7 +1143,7 @@ const S = {"quote_ts":"20261211150000","quote":{"510310":{"price":3.951,"prev":3
 
   /* 共用图表配置 */
   const tickX = function (v) { const l = this.getLabelForValue(v); if (!l) return ""; return (!months || months > 36) ? String(l).slice(0, 4) : String(l).slice(0, 7); };
-  const tickN = (v) => (Number.isInteger(v) ? String(v) : String(+v.toFixed(2)));
+  const tickN = (v) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const shSet = () => ({ type: "line", label: "上证综指", yAxisID: "y2", data: [], borderColor: "var(--chart-muted)", backgroundColor: "var(--chart-muted)", borderWidth: 1, pointRadius: 0, pointHoverRadius: 2, order: 10 });
   function baseOpts(unit, valFmt, titleFn) {
     return {
@@ -1152,7 +1152,7 @@ const S = {"quote_ts":"20261211150000","quote":{"510310":{"price":3.951,"prev":3
       scales: {
         x: { ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 12, maxTicksLimit: (innerWidth < 480 ? 4 : 6), callback: tickX } },
         y: { position: "left", ticks: { maxTicksLimit: 5, callback: (v) => tickN(v) + (unit === "%" ? "%" : "") } },
-        y2: { type: "linear", position: "right", grid: { display: false }, border: { display: false }, ticks: { maxTicksLimit: 4, callback: (v) => String(Math.round(v)) } },
+        y2: { type: "linear", position: "right", grid: { display: false }, border: { display: false }, ticks: { maxTicksLimit: 4, callback: (v) => Math.round(v).toLocaleString("en-US") } },
       },
       plugins: {
         legend: { display: false },
