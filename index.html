@@ -648,6 +648,42 @@ const D = Board.data("dash");
     setStatus(`接口不可用，显示 ${snap.generated_at.slice(5, 16)} 快照`, false);
     setFoot(snap.generated_at.slice(5, 16));
   }
+  /* 解析 [key, "~"分隔字段串] 列表，fetch 与 script 兜底共用 */
+  function parseQuotes(pairs) {
+    const rows = []; let ts = "";
+    pairs.forEach(([key, v]) => {
+      if (typeof v !== "string") return;
+      const f = v.split("~");
+      if (f.length < 38) return;
+      const code = key.slice(2);
+      rows.push({ code, name: nameOf[code] || f[1], price: parseFloat(f[3]), pct: parseFloat(f[32]), amt: (parseFloat(f[37]) || 0) / 1e4 });
+      if (f[30] && f[30] > ts) ts = f[30];
+    });
+    return rows.length && ts.length >= 14 ? { rows, ts } : null;
+  }
+  function applyQuotes(q) {
+    const { rows, ts } = q;
+    const hm = ts.slice(8, 10) + ":" + ts.slice(10, 12);
+    renderLive(rows, sum(rows, (x) => x.amt), hm, `${ts.slice(4, 6)}-${ts.slice(6, 8)} ${hm}:${ts.slice(12, 14)}`);
+    const qStamp = `${ts.slice(4, 6)}-${ts.slice(6, 8)} ${hm}`;
+    setStatus(trading() ? "实时 · 每60秒刷新" : `休市中 · ${qStamp} 收盘报价`, trading());
+    setFoot(qStamp);
+    document.dispatchEvent(new CustomEvent("x-quote", { detail: { rows, ts, live: trading() } }));
+  }
+  function loadViaScript() {
+    return new Promise((resolve) => {
+      const s = document.createElement("script");
+      let done = false;
+      const finish = (q) => { if (done) return; done = true; clearTimeout(tm); s.onload = s.onerror = null; if (s.parentNode) s.parentNode.removeChild(s); resolve(q); };
+      const tm = setTimeout(() => finish(null), 8000);
+      qcodes.forEach((k) => { try { window["v_" + k] = undefined; } catch (e) {} });
+      s.charset = "gbk";
+      s.onload = () => finish(parseQuotes(qcodes.map((k) => [k, window["v_" + k]])));
+      s.onerror = () => finish(null);
+      s.setAttribute("src", "https://qt.gtimg.cn/q=" + qcodes.join(",") + "&_=" + Date.now());
+      document.head.appendChild(s);
+    });
+  }
   async function loadLive() {
     const btn = $("#lv-refresh");
     btn.disabled = true; setStatus("刷新中…", false);
@@ -659,25 +695,18 @@ const D = Board.data("dash");
       const buf = await r.arrayBuffer();
       let txt;
       try { txt = new TextDecoder("gbk").decode(buf); } catch (e) { txt = new TextDecoder("utf-8").decode(buf); }
-      const rows = []; let ts = "";
-      txt.replace(/v_(\w+)="([^"]*)"/g, (m, key, v) => {
-        const f = v.split("~");
-        if (f.length < 38) return m;
-        const code = key.slice(2);
-        rows.push({ code, name: nameOf[code] || f[1], price: parseFloat(f[3]), pct: parseFloat(f[32]), amt: (parseFloat(f[37]) || 0) / 1e4 });
-        if (f[30] && f[30] > ts) ts = f[30];
-        return m;
-      });
-      if (!rows.length || ts.length < 14) throw new Error("empty");
-      const hm = ts.slice(8, 10) + ":" + ts.slice(10, 12);
-      renderLive(rows, sum(rows, (x) => x.amt), hm, `${ts.slice(4, 6)}-${ts.slice(6, 8)} ${hm}:${ts.slice(12, 14)}`);
-      const qStamp = `${ts.slice(4, 6)}-${ts.slice(6, 8)} ${hm}`;
-      setStatus(trading() ? "实时 · 每60秒刷新" : `休市中 · ${qStamp} 收盘报价`, trading());
-      setFoot(qStamp);
-      document.dispatchEvent(new CustomEvent("x-quote", { detail: { rows, ts, live: trading() } }));
+      const pairs = [];
+      txt.replace(/v_(\w+)="([^"]*)"/g, (m, key, v) => { pairs.push([key, v]); return m; });
+      const q = parseQuotes(pairs);
+      if (!q) throw new Error("empty");
+      applyQuotes(q);
     } catch (e) {
-      useSnapshot();
-      document.dispatchEvent(new CustomEvent("x-quote", { detail: null }));
+      const q = await loadViaScript();
+      if (q) applyQuotes(q);
+      else {
+        useSnapshot();
+        document.dispatchEvent(new CustomEvent("x-quote", { detail: null }));
+      }
     } finally { btn.disabled = false; }
   }
   $("#lv-refresh").addEventListener("click", loadLive);
@@ -1113,7 +1142,7 @@ const S = {"quote_ts":"20261211150000","quote":{"510310":{"price":3.951,"prev":3
   }
 
   /* 共用图表配置 */
-  const tickX = function (v) { const l = this.getLabelForValue(v); return l ? String(l).slice(2, 7) : ""; };
+  const tickX = function (v) { const l = this.getLabelForValue(v); if (!l) return ""; return (!months || months > 36) ? String(l).slice(0, 4) : String(l).slice(0, 7); };
   const tickN = (v) => (Number.isInteger(v) ? String(v) : String(+v.toFixed(2)));
   const shSet = () => ({ type: "line", label: "上证综指", yAxisID: "y2", data: [], borderColor: "var(--chart-muted)", backgroundColor: "var(--chart-muted)", borderWidth: 1, pointRadius: 0, pointHoverRadius: 2, order: 10 });
   function baseOpts(unit, valFmt, titleFn) {
@@ -1121,7 +1150,7 @@ const S = {"quote_ts":"20261211150000","quote":{"510310":{"price":3.951,"prev":3
       maintainAspectRatio: false,
       interaction: { mode: "index", intersect: false },
       scales: {
-        x: { ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 6, callback: tickX } },
+        x: { ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 12, maxTicksLimit: (innerWidth < 480 ? 4 : 6), callback: tickX } },
         y: { position: "left", ticks: { maxTicksLimit: 5, callback: (v) => tickN(v) + (unit === "%" ? "%" : "") } },
         y2: { type: "linear", position: "right", grid: { display: false }, border: { display: false }, ticks: { maxTicksLimit: 4, callback: (v) => String(Math.round(v)) } },
       },
@@ -1201,7 +1230,7 @@ const S = {"quote_ts":"20261211150000","quote":{"510310":{"price":3.951,"prev":3
     for (let i = 0; i < N; i++) {
       if (ok(BAL[i])) { s += BAL[i]; q += BAL[i] * BAL[i]; c++; }
       if (i >= W && ok(BAL[i - W])) { s -= BAL[i - W]; q -= BAL[i - W] * BAL[i - W]; c--; }
-      if (i >= W - 1 && c === W) { const m = s / W, sd = Math.sqrt(Math.max(0, q / W - m * m)); mean[i] = m; up[i] = m + 2 * sd; lo[i] = m - 2 * sd; }
+      if (i >= W - 1 && c === W) { const m = s / W, sd = Math.sqrt(Math.max(0, q / W - m * m)); mean[i] = m; up[i] = m + 2 * sd; lo[i] = Math.max(0, m - 2 * sd); }
     }
     const li = lastOk(BAL);
     $("[data-v]", card).textContent = f(BAL[li], 0) + "亿";
